@@ -136,11 +136,10 @@ table td input,table td select{min-height:42px;font-size:13px;padding:8px}
 <div style="font-size:11px;color:#0E8A7B;margin-top:5px" id="roleHint"></div>
 </div>
 <div class="field"><label>EMAIL *</label><input id="inEmail" type="email" placeholder="e.g. you@spextre.com"></div>
-<div class="field"><label>COO SECURITY CODE</label><input id="passInput" class="code" type="password" placeholder="•••••" maxlength="5" inputmode="numeric"></div>
 <div id="loginError" class="error"></div>
-<button class="login-btn" onclick="tryLogin()">UNLOCK & EDIT DASHBOARD →</button>
+<button class="login-btn" onclick="tryLogin()">COO SIGN-IN (SERVER REQUIRED)</button>
 <button class="view-btn" onclick="enterViewOnly()">👁️ Continue as Viewer (View Only)</button>
-<div class="hint">If you are the COO, enter your security code to edit.<br>Others can continue as Viewer — you can see but you cannot edit.<br>COO edits sync instantly to all devices.</div>
+<div class="hint">COO editing requires server-side authentication, which is not configured yet.<br>Others can continue as Viewer — you can see but you cannot edit.<br>Firebase sync requires a public-restricted API key in runtime configuration.</div>
 </div>
 </div>
 
@@ -204,8 +203,9 @@ table td input,table td select{min-height:42px;font-size:13px;padding:8px}
 </div>
 
 <script>
+const runtimeConfig = window.SPEXTRE_CONFIG || {};
 const firebaseConfig = {
-  apiKey: "AIzaSyAg-YQOmPFbPKiw6LzPvBEqH5h1CkzZdJE",
+  apiKey: runtimeConfig.firebaseApiKey || "",
   authDomain: "spextre-coo-dashboard.firebaseapp.com",
   databaseURL: "https://spextre-coo-dashboard-default-rtdb.firebaseio.com",
   projectId: "spextre-coo-dashboard",
@@ -214,7 +214,6 @@ const firebaseConfig = {
   appId: "1:216895744577:web:b1fc5e6a01a7648a1a4f4c0",
   measurementId: "G-9KBMGCLE48"
 };
-const PASSCODE="17268";
 const AUTH_SESSION_KEY="spextre-auth-session";
 const AUTH_SESSION_TTL=30*24*60*60*1000;
 let isEditor=false;
@@ -240,6 +239,7 @@ function rememberLocalSignature(signature){recentLocalSignatures.push(signature)
 function day(s){let a=s.split("-").map(Number);return Date.UTC(a[0],a[1]-1,a[2])/86400000}
 function todayStr(){return new Date().toISOString().slice(0,10)}
 function initFirebase(){
+if(!firebaseConfig.apiKey){firebaseReady=false;let el=document.getElementById("syncText");if(el)el.innerText="Firebase sync not configured";return}
 try{
 firebase.initializeApp(firebaseConfig);
 db=firebase.database(); dbRef=db.ref("spextre/dashboard");
@@ -305,10 +305,9 @@ document.getElementById("userEmail").innerText=currentUser.email||"-";
 document.getElementById("userAvatar").innerText=currentUser.name.trim().split(" ").map(w=>w[0]).join("").slice(0,2).toUpperCase()||"G";
 }
 function persistAuthSession(){
-localStorage.setItem(AUTH_SESSION_KEY,JSON.stringify({user:currentUser,isEditor,expiresAt:Date.now()+AUTH_SESSION_TTL}));
+localStorage.setItem(AUTH_SESSION_KEY,JSON.stringify({user:currentUser,isEditor:false,expiresAt:Date.now()+AUTH_SESSION_TTL}));
 localStorage.setItem("spextre-user",JSON.stringify(currentUser));
-if(isEditor)localStorage.setItem("spextre-coo-auth",PASSCODE);
-else localStorage.removeItem("spextre-coo-auth");
+localStorage.removeItem("spextre-coo-auth");
 }
 function validStoredUser(user){return !!(user&&typeof user.name==="string"&&user.name.trim()&&typeof user.role==="string"&&user.role&&typeof user.email==="string"&&user.email.includes("@"))}
 function showDashboard(user,editor){
@@ -319,16 +318,16 @@ document.getElementById("dashboard").style.display="block";
 showUserBar();updateBar();render();
 }
 function restoreAuthSession(){
+localStorage.removeItem("spextre-coo-auth");
 let raw=localStorage.getItem(AUTH_SESSION_KEY),session=null,user=null,editor=false,valid=false;
 if(raw){
 try{session=JSON.parse(raw)}catch(e){session=null}
-if(session&&validStoredUser(session.user)&&typeof session.isEditor==="boolean"&&Number.isFinite(session.expiresAt)&&session.expiresAt>Date.now()&&(!session.isEditor||localStorage.getItem("spextre-coo-auth")===PASSCODE)){
-user=session.user;editor=session.isEditor;valid=true;
+if(session&&validStoredUser(session.user)&&session.isEditor===false&&Number.isFinite(session.expiresAt)&&session.expiresAt>Date.now()){
+user=session.user;editor=false;valid=true;
 }
 }else{
-let token=localStorage.getItem("spextre-coo-auth");
 try{user=JSON.parse(localStorage.getItem("spextre-user")||"null")}catch(e){user=null}
-if(validStoredUser(user)&&(!token||token===PASSCODE)){editor=token===PASSCODE;valid=true;}
+if(validStoredUser(user)){editor=false;valid=true;}
 }
 if(valid){
 showDashboard(user,editor);
@@ -341,9 +340,8 @@ document.getElementById("loginPage").style.display="flex";
 }
 function tryLogin(){
 let u=validateUser(); if(!u)return;
-let code=document.getElementById("passInput").value.trim(); let err=document.getElementById("loginError");
-if(code!==PASSCODE){err.style.display="block";err.innerText="Wrong code. Please try again or continue as Viewer.";return}
-currentUser=u; isEditor=true; persistAuthSession(); showDashboard(u,true);
+let err=document.getElementById("loginError");
+err.style.display="block";err.innerText="COO sign-in is unavailable until a server-side authentication endpoint is configured.";
 }
 function enterViewOnly(){
 let u=validateUser(); if(!u)return;
@@ -353,7 +351,6 @@ function goToLogin(){
 isEditor=false; localStorage.removeItem("spextre-coo-auth");
 localStorage.removeItem(AUTH_SESSION_KEY); localStorage.removeItem("spextre-user");
 document.getElementById("dashboard").style.display="none"; document.getElementById("loginPage").style.display="flex";
-document.getElementById("passInput").value="";
 if(validStoredUser(currentUser)){document.getElementById("inName").value=currentUser.name;document.getElementById("inRole").value=currentUser.role;document.getElementById("inEmail").value=currentUser.email;}
 }
 function updateBar(){
@@ -394,7 +391,6 @@ return `<tr class="${late?"overdue":""}"><td><span class="m-label">Task</span><i
 return `<div class="member"><div class="member-head"><div class="avatar" style="color:${m.color};background:${m.bg}">${m.init}</div><div class="person"><b>${m.name}</b><p>${m.role}</p></div><div class="progress">${prog}% complete · ${d}/${all.length}<div class="bar"><div style="width:${prog}%"></div></div></div>${isEditor?`<button class="add-btn" onclick="addTask(${mi})">+ Add Task</button>`:""}</div><div class="tablewrap"><table><thead><tr><th>Task</th><th>Start Date</th><th>Target Date</th><th>Total Days</th><th>Countdown</th><th>Status</th><th></th></tr></thead><tbody>${rows||"<tr><td colspan=7 style='text-align:center;color:#888;padding:20px'>No tasks in this view</td></tr>"}</tbody></table></div></div>`
 }).join("");
 }
-document.getElementById("passInput").addEventListener("keydown",function(e){if(e.key==="Enter")tryLogin()});
 document.addEventListener("click",function(e){let box=document.getElementById("noteBox");let button=document.getElementById("noteBtn");if(box.style.display==="block"&&!box.contains(e.target)&&!button.contains(e.target))closeNote()});
 load(); initFirebase(); document.getElementById("draftDate").value=meetingDate; updateBar(); restoreAuthSession();
 </script>
